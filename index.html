@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EasyDoc AI</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+
+<header>
+    <h1>EasyDoc AI</h1>
+    <p>Understand, Decide and Act.</p>
+</header>
+
+<main>
+
+{% if feedback_done %}
+
+<div class="card">
+    <h2>Thank You!</h2>
+    <p>Your feedback has been recorded.</p>
+    <a href="{{ url_for('index') }}" class="button">Analyse Another Document</a>
+</div>
+
+{% else %}
+
+{% if error %}
+<div class="error">{{ error }}</div>
+{% endif %}
+
+{% if not doc %}
+
+<div class="card">
+    <h2>Upload Your Document</h2>
+    <p>Upload a government scholarship or education notification.</p>
+
+    <form method="POST" enctype="multipart/form-data">
+
+        <label>Select Language</label>
+        <select name="language">
+            <option value="Tamil" {% if language == 'Tamil' %}selected{% endif %}>Tamil</option>
+            <option value="English" {% if language == 'English' %}selected{% endif %}>English</option>
+        </select>
+
+        <label>Select PDF or Image</label>
+        <input type="file" name="document" accept=".pdf,.jpg,.jpeg,.png" required>
+
+        <button type="submit">Analyse Document</button>
+    </form>
+</div>
+
+{% else %}
+
+<div class="card">
+    <h2>Document Details</h2>
+    <p><strong>File:</strong> {{ doc.filename }}</p>
+    <p><strong>Scheme:</strong> {{ doc.requirements.get('scheme_name', 'Scholarship') }}</p>
+</div>
+
+<div class="card">
+    <h2>AI Summary</h2>
+    <p style="white-space:pre-wrap;">{{ doc.summary }}</p>
+</div>
+
+<div class="card">
+    <h2>Application Deadline</h2>
+
+    {% set deadline = doc.get('deadline', {}) %}
+    {% set current_deadline_status = deadline.get('deadline_status', 'NOT AVAILABLE') %}
+
+    {% if current_deadline_status == 'Application Deadline Passed' %}
+        <div class="error">
+            <strong>Application Deadline Passed</strong>
+            <p>Last Date: {{ deadline.get('deadline_display', 'Not available') }}</p>
+        </div>
+
+    {% elif current_deadline_status == 'Application Open' %}
+        <div class="result">
+            <strong>Application Open</strong>
+            <p>Last Date: {{ deadline.get('deadline_display', 'Not available') }}</p>
+        </div>
+
+    {% else %}
+        <p>Application deadline not mentioned clearly in the document.</p>
+    {% endif %}
+</div>
+
+<div class="card">
+    <h2>Ask EasyDoc AI</h2>
+
+    <form action="{{ url_for('ask') }}" method="POST">
+        <input type="hidden" name="doc_id" value="{{ doc.id }}">
+
+        <textarea name="question" rows="3" placeholder="Ask about this notification..." required></textarea>
+
+        <button type="submit">Ask Question</button>
+    </form>
+
+    {% if question_answer %}
+    <div class="result">
+        <h3>Answer</h3>
+        <p style="white-space:pre-wrap;">{{ question_answer }}</p>
+    </div>
+    {% endif %}
+</div>
+
+<div class="card">
+    <h2>Eligibility Checker</h2>
+    <p>Answer the questions based on the notification.</p>
+
+    {% set requirements = doc.requirements.get('requirements', []) %}
+
+    {% if requirements %}
+
+    <form action="{{ url_for('eligibility') }}" method="POST">
+        <input type="hidden" name="doc_id" value="{{ doc.id }}">
+
+        {% for item in requirements %}
+
+        <label>
+            <strong>{{ loop.index }}. {{ item.question }}</strong>
+        </label>
+
+        {% if item.type == 'select' %}
+
+        <select name="answer_{{ item.id }}" required>
+            <option value="">Select an answer</option>
+            {% for option in item.options %}
+            <option value="{{ option }}">{{ option }}</option>
+            {% endfor %}
+        </select>
+
+        {% elif item.type == 'date' %}
+
+        <input type="date" name="answer_{{ item.id }}" required>
+
+        {% elif item.type == 'number' %}
+
+        <input type="number" name="answer_{{ item.id }}" required>
+
+        {% elif item.type == 'yes_no' %}
+
+        <select name="answer_{{ item.id }}" required>
+            <option value="">Select an answer</option>
+            <option value="Yes">Yes / ஆம்</option>
+            <option value="No">No / இல்லை</option>
+        </select>
+
+        {% else %}
+
+        <input type="text" name="answer_{{ item.id }}" required>
+
+        {% endif %}
+
+        {% if item.evidence %}
+        <p class="muted">
+            Evidence: {{ item.evidence }}
+            {% if item.page %}| Page: {{ item.page }}{% endif %}
+        </p>
+        {% endif %}
+
+        {% endfor %}
+
+        <button type="submit">Check Eligibility</button>
+    </form>
+
+    {% else %}
+    <p>No verified eligibility conditions were extracted.</p>
+    {% endif %}
+</div>
+
+{% if result %}
+
+<div class="card">
+    <h2>Eligibility Result</h2>
+
+    <p class="status">{{ result.status }}</p>
+    <p>{{ result.message }}</p>
+
+    {% for check in result.results %}
+
+    <div class="result">
+        <h3>{{ check.question }}</h3>
+
+        <p>
+            <strong>Your Answer:</strong>
+            {{ check.answer or 'Not provided' }}
+        </p>
+
+        <p>
+            <strong>Status:</strong>
+            {{ check.status }}
+        </p>
+
+        <p>{{ check.reason }}</p>
+
+        {% if check.evidence %}
+        <p class="muted">
+            Evidence: {{ check.evidence }}
+            {% if check.page %}| Page: {{ check.page }}{% endif %}
+        </p>
+        {% endif %}
+    </div>
+
+    {% endfor %}
+</div>
+
+{% endif %}
+
+<div class="card">
+    <h2>Required Documents</h2>
+
+    {% set documents = doc.requirements.get('documents', []) %}
+
+    {% if documents %}
+    <ul>
+        {% for item in documents %}
+        <li>
+            {% if item is mapping %}
+                {{ item.get('name', item.get('document', 'Document')) }}
+                {% if item.get('evidence') %}
+                    <p class="muted">{{ item.get('evidence') }}</p>
+                {% endif %}
+            {% else %}
+                {{ item }}
+            {% endif %}
+        </li>
+        {% endfor %}
+    </ul>
+    {% else %}
+    <p>Not mentioned in the document.</p>
+    {% endif %}
+</div>
+
+<div class="card">
+    <h2>Important Deadlines</h2>
+
+    {% set deadlines = doc.requirements.get('deadlines', []) %}
+
+    {% if deadlines %}
+    <ul>
+        {% for item in deadlines %}
+        <li>
+            {% if item is mapping %}
+                <strong>{{ item.get('event', item.get('title', 'Date')) }}:</strong>
+                {{ item.get('date', item.get('deadline', 'Not specified')) }}
+                {% if item.get('evidence') %}
+                    <p class="muted">Evidence: {{ item.get('evidence') }}</p>
+                {% endif %}
+            {% else %}
+                {{ item }}
+            {% endif %}
+        </li>
+        {% endfor %}
+    </ul>
+    {% else %}
+    <p>Not mentioned in the document.</p>
+    {% endif %}
+</div>
+
+<div class="card">
+    <h2>Feedback</h2>
+
+    <form action="{{ url_for('feedback') }}" method="POST">
+
+        <label>Rate EasyDoc AI</label>
+
+        <select name="rating" required>
+            <option value="">Choose rating</option>
+            <option value="5">5 - Excellent</option>
+            <option value="4">4 - Very Good</option>
+            <option value="3">3 - Good</option>
+            <option value="2">2 - Average</option>
+            <option value="1">1 - Poor</option>
+        </select>
+
+        <label>Your Comments</label>
+
+        <textarea name="comment" rows="3" placeholder="Share your feedback..."></textarea>
+
+        <button type="submit">Submit Feedback</button>
+    </form>
+</div>
+
+<div class="card">
+    <a href="{{ url_for('index') }}" class="button">
+        Analyse Another Document
+    </a>
+</div>
+
+{% endif %}
+{% endif %}
+
+</main>
+
+<footer>
+    EasyDoc AI | Understand, Decide and Act.
+</footer>
+
+</body>
+</html>
